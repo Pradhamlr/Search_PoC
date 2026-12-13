@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Search Cascade</title>
+<style>
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:#232a33}
+.w{max-width:1100px;margin:0 auto;padding:0 24px}
+header{background:#2b333d;color:#fff;padding:16px 0}
+header h1{margin:0;font-size:16px}
+header p{margin:3px 0 0;font-size:13px;color:#aeb6bf}
+.conn{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+.conn input{flex:1;min-width:180px;padding:7px 10px;border:1px solid #47515c;background:#222a33;color:#e6eaee;border-radius:3px}
+.conn button{padding:7px 13px;border:1px solid #5a646f;background:#39424c;color:#e6eaee;border-radius:3px;cursor:pointer}
+#status{padding:4px 9px;border-radius:3px;font-size:12px}
+.live{background:#1e4034;color:#8fd4b0}.demo{background:#413519;color:#e3c179}
+form{display:flex;gap:9px;margin:22px 0 13px}
+form input{flex:1;padding:11px 13px;font-size:16px;border:1px solid #d9dee3;border-radius:4px}
+form button{padding:11px 22px;border:0;background:#3c6e9f;color:#fff;border-radius:4px;cursor:pointer}
+.chip{font:inherit;font-size:13px;margin:0 6px 6px 0;padding:5px 10px;border:1px solid #d9dee3;background:#fff;border-radius:3px;cursor:pointer}
+.chip:hover{border-color:#3c6e9f;color:#3c6e9f}
+.cols{display:grid;grid-template-columns:320px 1fr;gap:28px;align-items:start;margin-top:22px;padding-bottom:50px}
+@media(max-width:800px){.cols{grid-template-columns:1fr}}
+h2{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:#6e7781;margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid #d9dee3}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td{padding:7px 0;border-bottom:1px solid #f3f5f7;vertical-align:top}
+td.m{width:18px;text-align:center}td.n{width:50px;text-align:right;color:#6e7781}
+tr.on td{font-weight:600}tr.on td.m{color:#2f6b4f}
+tr.off td{color:#6e7781}tr.off td.m{color:#a4493d}
+small{display:block;font-weight:400;font-size:12px;color:#6e7781}
+li{list-style:none;padding:10px 0;border-bottom:1px solid #f3f5f7}
+ul{margin:0;padding:0}
+.t{font-weight:600;font-size:14px}
+.s{font-size:12px;color:#6e7781;margin-top:2px}
+.meta{font-size:13px;color:#6e7781;margin:0 0 14px}
+.dym{font-size:13px;padding:9px 11px;border:1px solid #e8dcc0;background:#fdf8ef;border-radius:3px;margin:0 0 14px}
+.e{color:#6e7781;padding:20px 0}.err{color:#a4493d;padding:10px 0;font-size:13px}
+</style>
+</head>
+<body>
+
+<header><div class="w">
+  <h1>Search cascade</h1>
+  <p>MySQL stays the source of truth. The index is derived. No product data is modified.</p>
+  <div class="conn">
+    <span id="status" class="demo">checking</span>
+    <input id="url" value="http://localhost:9200">
+    <button onclick="check()">Reconnect</button>
+    <button id="setup" onclick="setup()">Create index and load data</button>
+  </div>
+</div></header>
+
+<div class="w">
+  <form onsubmit="event.preventDefault();go()">
+    <input id="q" placeholder="Search the catalogue" autofocus>
+    <button>Search</button>
+  </form>
+  <div id="chips"></div>
+  <div class="cols">
+    <div><h2>Cascade</h2><div id="trace"><p class="e">Run a search.</p></div></div>
+    <div><h2>Results</h2><div id="out"><p class="e">Run a search.</p></div></div>
+  </div>
+</div>
+
+<script>
+/* Catalogue. Note the wording: several items say "house" or "household" where a
+   shopper types "home", and Indian English terms appear in only one form. That
+   is what makes the vocabulary gap visible instead of asserted. */
+const RAW=[
+["Household Storage Basket, Woven Jute","Keeps the house tidy, fits shelves and cupboards","Storage"],
+["House Organiser Rack, 4 Tier","Four tier rack for organising the house","Storage"],
+["Wall Mounted Book Shelf, Walnut","Floating book shelf with concealed brackets","Storage"],
+["Bookshelf Corner Unit, 5 Shelves","Corner bookshelf in engineered wood","Storage"],
+["Almirah Organiser Dividers","Adjustable dividers for an almirah or cupboard","Storage"],
+["Wardrobe Hanging Organiser","Hangs from the wardrobe rail, breathable fabric","Storage"],
+["Under Bed Storage Bag","Slides under any bed frame, clear window","Storage"],
+["Shoe Rack, 3 Tier Steel","Powder coated steel rack, holds twelve pairs","Storage"],
+["Mixer Grinder 750W, 3 Jars","Three stainless jars for wet and dry grinding","Kitchen"],
+["Pressure Cooker 5 Litre","Induction and gas compatible, safety valve","Kitchen"],
+["Steel Tiffin Box, 3 Compartment","Leak proof tiffin carrier with locking clamp","Kitchen"],
+["Lunch Box with Insulated Bag","Two compartment lunch box with carry bag","Kitchen"],
+["Non Stick Frying Pan 24cm","Even heat, induction base","Kitchen"],
+["Airtight Container Set","Leak proof containers for the kitchen shelf","Kitchen"],
+["Cotton Bed Sheet Set, King","Soft cotton bed sheet with two pillow covers","Bedroom"],
+["Bedsheet Double Bed, 144 TC","Fade resistant bedsheet, machine washable","Bedroom"],
+["Mattress Protector, Waterproof","Fitted protector with a quiet membrane","Bedroom"],
+["Memory Foam Pillow, Pack of 2","Contours to the neck, removable cover","Bedroom"],
+["Three Seater Sofa, Fabric Grey","Solid wood frame, high density foam","Furniture"],
+["Couch Cover Stretchable","Slips over an existing couch, washable","Furniture"],
+["Settee Cushion Set","Cushion covers sized for a settee","Furniture"],
+["Coffee Table, Engineered Wood","Low table with a lower storage shelf","Furniture"],
+["Dustbin 20L with Pedal","Pedal operated with removable inner bucket","Cleaning"],
+["Dust Bin Liner Bags, 30 Pack","Tear resistant liners for a 20L dust bin","Cleaning"],
+["Floor Mop with Bucket","Spin mop with a 360 degree head","Cleaning"],
+["Area Rug 5x7 ft","Dense pile rug with anti skid backing","Decor"],
+["Carpet Runner for Hallway","Narrow carpet runner, cut to length","Decor"],
+["Door Mat, Coir","Coarse coir mat for the entrance","Decor"],
+["Wall Clock, Silent Sweep","No ticking, glass face, metal rim","Decor"],
+["Bath Towel Set, 500 GSM","Two bath towels and two hand towels","Bath"]];
+const BR=["Nestra","Pinewick","Arovia","Satvik","Breva","Terrafine","Kuhl"];
+const CO=["Ivory","Charcoal","Olive","Terracotta","Navy"];
+const PRODUCTS=[];
+RAW.forEach(([t,d,c],i)=>{
+  for(let v=0;v<3;v++){const n=i*3+v;
+    PRODUCTS.push({id:n+1,title:BR[n%7]+" "+t+(v?", "+CO[n%5]:""),description:d,category:c,
+      brand:BR[n%7],price:199+(n*137)%4800,in_stock:n%11!==0,popularity:(n*37)%100});}});
+
+/* Language */
+const SYN=[["home","house","household"],["sofa","couch","settee"],["cupboard","wardrobe","almirah"],
+["dustbin","bin"],["bookshelf","book shelf"],["bedsheet","bed sheet"],["mat","rug","carpet"],
+["jar","container"],["pan","skillet"],["organiser","organizer","organisation","organization"],
+["tiffin","lunchbox","lunch box"]];
+const ONEWAY={mixie:"mixer grinder",almyra:"almirah"};
+const STOP=new Set("a an the and or of for to in on with how what where which is are do does my i me best buy".split(" "));
+
+const tok=s=>s.toLowerCase().replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(Boolean);
+/* Not collapsing organization/organiser: Elasticsearch's English stemmer does
+   not bridge British and American spelling either, hence the synonym entry. */
+const stem=t=>t.replace(/(ing|ed)$/,"").replace(/ies$/,"y").replace(/(es|s)$/,"");
+const pct=(n,f)=>Math.max(1,Math.floor(n*f));   /* Elasticsearch truncates, so do we */
+function expand(ts){const o=new Set();for(const t of ts){o.add(t);
+  if(ONEWAY[t])tok(ONEWAY[t]).forEach(x=>o.add(x));
+  SYN.filter(g=>g.some(w=>tok(w).includes(t))).forEach(g=>g.forEach(w=>tok(w).forEach(x=>o.add(x))));}
+  return [...o];}
+function lev(a,b){if(Math.abs(a.length-b.length)>2)return 9;let p=[...Array(b.length+1).keys()];
+  for(let i=1;i<=a.length;i++){const c=[i];
+    for(let j=1;j<=b.length;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]==b[j-1]?0:1));p=c;}
+  return p[b.length];}
+
+const STAGES=[
+["exact","Exact match","every word, as typed"],
+["stemmed","Stemmed","organize / organizing become one word"],
+["partial","Drop low value terms","70 percent of the words is enough"],
+["synonym","Expand synonyms","home finds house, sofa finds couch"],
+["fuzzy","Correct spelling","edit distance against the catalogue"],
+["fallback","Popular items","nothing matched, never a blank page"]];
+
+/* Browser engine, used when Elasticsearch is not reachable */
+const DOCS=PRODUCTS.map(p=>{const r=tok(p.title+" "+p.description+" "+p.category+" "+p.brand);
+  return {p,raw:new Set(r),st:new Set(r.map(stem))};});
+const VOCAB=[...new Set(DOCS.flatMap(d=>[...d.raw]))];
+
+function local(id,q){
+  const qt=tok(q), base=qt.filter(t=>!STOP.has(t)).length?qt.filter(t=>!STOP.has(t)):qt;
+  if(id=="exact")return DOCS.filter(d=>qt.every(t=>d.raw.has(t))).map(d=>({p:d.p,s:qt.length*10}));
+  if(id=="fallback")return [...DOCS].sort((a,b)=>b.p.popularity-a.p.popularity).slice(0,8).map(d=>({p:d.p,s:d.p.popularity/100}));
+  let terms,need;
+  if(id=="stemmed"){terms=base.map(t=>[stem(t)]);need=terms.length;}
+  else if(id=="partial"){terms=base.map(t=>[stem(t)]);need=pct(terms.length,.7);}
+  else if(id=="synonym"){terms=base.map(t=>expand([t]).map(stem));need=pct(terms.length,.6);}
+  else{terms=base.map(t=>expand([t,...VOCAB.filter(v=>v.length>3&&t.length>3&&lev(t,v)<=(t.length>6?2:1))]).map(stem));
+       need=pct(terms.length,.6);}
+  return DOCS.map(d=>{let h=0;terms.forEach(t=>{if(t.some(x=>d.st.has(x)))h++;});
+    return {p:d.p,s:h>=need?h*10+d.p.popularity/100:0};}).filter(r=>r.s>0);
+}
+function suggest(q){let ch=false;
+  const o=tok(q).map(t=>{if(t.length<4||VOCAB.includes(t))return t;
+    let b=null,bd=3;VOCAB.forEach(v=>{const d=lev(t,v);if(d<bd){bd=d;b=v;}});
+    if(b){ch=true;return b;}return t;}).join(" ");
+  return ch?o:null;}
+
+/* Elasticsearch engine */
+let ES=null;const IX="products_search";
+const ESQ={
+  exact:q=>({match:{"search_text.exact":{query:q,operator:"and"}}}),
+  stemmed:q=>({match:{search_text:{query:q,operator:"and"}}}),
+  partial:q=>({match:{search_text:{query:q,minimum_should_match:"70%"}}}),
+  synonym:q=>({match:{"search_text.syn":{query:q,minimum_should_match:"60%"}}}),
+  fuzzy:q=>({match:{"search_text.syn":{query:q,minimum_should_match:"60%",fuzziness:"AUTO",prefix_length:1}}})};
+
+/* View */
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+["home organization","how to do house organization","bookshelf","matress protecter","mixie",
+ "almyra organiser","lunch box","couch cover","xylophone"].forEach(x=>{
+  const b=document.createElement("button");b.className="chip";b.textContent=x;
+  b.onclick=()=>{$("q").value=x;go();};$("chips").append(b);});
+
+async function check(){ES=null;const u=$("url").value.replace(/\/+$/,"");
+  try{const r=await fetch(u);if(!r.ok)throw 0;await r.json();ES=u;
+    $("status").className="live";$("status").textContent="Elasticsearch";}
+  catch(e){$("status").className="demo";$("status").textContent="demo data";}}
+
+async function setup(){
+  const u=$("url").value.replace(/\/+$/,""),b=$("setup");b.disabled=true;b.textContent="working";
+  try{
+    await fetch(u+"/"+IX,{method:"DELETE"}).catch(()=>{});
+    const cfg={settings:{number_of_shards:1,number_of_replicas:0,analysis:{filter:{
+      st:{type:"stemmer",language:"english"},sw:{type:"stop",stopwords:"_english_"},
+      wd:{type:"word_delimiter_graph",catenate_words:true,preserve_original:true},
+      syn:{type:"synonym_graph",synonyms:["home, house, household","sofa, couch, settee",
+        "cupboard, wardrobe, almirah","dustbin, dust bin","bookshelf, book shelf",
+        "bedsheet, bed sheet","mat, rug, carpet","jar, container","pan, skillet",
+        "organiser, organizer, organisation, organization","tiffin, lunch box, lunchbox",
+        "mixie => mixer grinder","almyra => almirah"]}},
+      analyzer:{exact_an:{tokenizer:"standard",filter:["lowercase"]},
+        idx_an:{tokenizer:"standard",filter:["lowercase","wd","sw","st"]},
+        syn_an:{tokenizer:"standard",filter:["lowercase","syn","sw","st"]}}}},
+      mappings:{properties:{popularity:{type:"integer"},price:{type:"float"},
+        search_text:{type:"text",analyzer:"idx_an",fields:{
+          exact:{type:"text",analyzer:"exact_an"},
+          syn:{type:"text",analyzer:"idx_an",search_analyzer:"syn_an"}}}}}};
+    let r=await fetch(u+"/"+IX,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(cfg)});
+    if(!r.ok)throw new Error("create index failed: "+(await r.text()).slice(0,160));
+    const nd=[];PRODUCTS.forEach(p=>{nd.push(JSON.stringify({index:{_index:IX,_id:""+p.id}}));
+      nd.push(JSON.stringify({...p,search_text:p.title+" "+p.description+" "+p.category+" "+p.brand}));});
+    r=await fetch(u+"/_bulk?refresh=true",{method:"POST",
+      headers:{"Content-Type":"application/x-ndjson"},body:nd.join("\n")+"\n"});
+    if(!r.ok)throw new Error("bulk load failed: "+(await r.text()).slice(0,160));
+    await check();$("out").innerHTML='<p class="e">Loaded '+PRODUCTS.length+' products. Run a search.</p>';
+  }catch(e){$("out").innerHTML='<p class="err">'+esc(e.message)+
+    '<br>A CORS error here means Elasticsearch needs http.cors.enabled and http.cors.allow-origin.</p>';}
+  finally{b.disabled=false;b.textContent="Create index and load data";}}
+
+async function go(){
+  const q=$("q").value.trim();if(!q)return;
+  $("trace").innerHTML=$("out").innerHTML='<p class="e">...</p>';
+  try{
+    let trace=[],picked=null,rows=[];
+    for(const [id,label,note] of STAGES){
+      let hits;
+      if(ES){const body=id=="fallback"?{size:8,query:{match_all:{}},sort:[{popularity:"desc"}]}
+                                      :{size:12,query:ESQ[id](q)};
+        const r=await fetch(ES+"/"+IX+"/_search",{method:"POST",
+          headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+        if(!r.ok)throw new Error("Elasticsearch returned "+r.status);
+        hits=(await r.json()).hits.hits.map(h=>({p:h._source,s:h._score||0}));}
+      else hits=local(id,q).sort((a,b)=>b.s-a.s).slice(0,id=="fallback"?8:12);
+      const on=hits.length>0||id=="fallback";
+      trace.push([on,label,note,hits.length]);
+      if(on){picked=label;rows=hits;break;}}
+
+    $("trace").innerHTML="<table>"+trace.map(([on,l,n,c])=>
+      `<tr class="${on?"on":"off"}"><td class="m">${on?"✓":"✗"}</td>`+
+      `<td>${esc(l)}<small>${esc(n)}</small></td><td class="n">${c}</td></tr>`).join("")+"</table>";
+
+    const dym=trace.length>2?suggest(q):null;
+    $("out").innerHTML=
+      (dym?`<p class="dym">Did you mean <a href="#" onclick="event.preventDefault();$('q').value='${esc(dym)}';go()">${esc(dym)}</a>?</p>`:"")+
+      `<p class="meta"><b>${rows.length}</b> shown, resolved at <b>${esc(picked)}</b></p>`+
+      (rows.length?"<ul>"+rows.map(({p,s})=>
+        `<li><div class="t">${esc(p.title)}</div><div class="s">${esc(p.category)} &middot; ${esc(p.brand)}`+
+        ` &middot; ₹${Math.round(p.price)}${p.in_stock?"":" &middot; out of stock"}`+
+        ` &middot; score ${(+s).toFixed(2)}</div></li>`).join("")+"</ul>"
+       :'<p class="e">Nothing at all.</p>');
+  }catch(e){$("out").innerHTML='<p class="err">'+esc(e.message)+'</p>';}}
+
+check();
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "search-poc",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-result search PoC: MySQL as source of truth, Elasticsearch as a derived index, cascading retrieval",
+  "main": "src/server.js",
+  "scripts": {
+    "seed": "node scripts/seed.js",
+    "reindex": "node scripts/reindex.js",
+    "start": "node src/server.js",
+    "setup": "node scripts/seed.js && node scripts/reindex.js"
+  },
+  "dependencies": {
+    "@elastic/elasticsearch": "8.14.0",
+    "dotenv": "16.4.5",
+    "express": "4.19.2",
+    "mysql2": "3.10.1"
+  }
+}

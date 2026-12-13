@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search PoC</title>
+<style>
+  :root {
+    --ink: #232a33;
+    --quiet: #6e7781;
+    --rule: #d8dee4;
+    --pale: #f4f6f8;
+    --steel: #3c6e9f;
+    --good: #2f6b4f;
+    --bad: #a4493d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: #fff;
+  }
+  header {
+    background: #313a45; color: #fff;
+    padding: 18px 24px;
+  }
+  header h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: .01em; }
+  header p { margin: 4px 0 0; font-size: 13px; opacity: .72; }
+
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 24px; }
+
+  .searchbar { display: flex; gap: 10px; }
+  input[type=search] {
+    flex: 1; padding: 12px 14px; font-size: 16px;
+    border: 1px solid var(--rule); border-radius: 4px; color: var(--ink);
+  }
+  input[type=search]:focus { outline: 2px solid var(--steel); outline-offset: -1px; }
+  button.go {
+    padding: 12px 22px; font-size: 15px; cursor: pointer;
+    background: var(--steel); color: #fff; border: 0; border-radius: 4px;
+  }
+
+  .chips { margin: 14px 0 26px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .chips span.lbl { font-size: 12px; color: var(--quiet); text-transform: uppercase; letter-spacing: .08em; }
+  .chip {
+    font: inherit; font-size: 13px; cursor: pointer;
+    background: var(--pale); border: 1px solid var(--rule); border-radius: 3px;
+    padding: 5px 10px; color: var(--ink);
+  }
+  .chip:hover { border-color: var(--steel); color: var(--steel); }
+
+  .panes { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; align-items: start; }
+  @media (max-width: 880px) { .panes { grid-template-columns: 1fr; } }
+
+  .pane { border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
+  .pane > h2 {
+    margin: 0; padding: 11px 14px; font-size: 12px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .08em;
+    background: var(--pale); border-bottom: 1px solid var(--rule);
+  }
+  .pane.after > h2 { color: var(--steel); }
+  .pane .body { padding: 14px; }
+
+  .count { font-size: 13px; color: var(--quiet); margin: 0 0 12px; }
+  .count b { color: var(--ink); }
+
+  table.trace { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 13px; }
+  table.trace td { padding: 5px 0; border-bottom: 1px solid var(--pale); vertical-align: top; }
+  table.trace td.n { text-align: right; width: 62px; font-variant-numeric: tabular-nums; color: var(--quiet); }
+  table.trace td.m { width: 20px; text-align: center; }
+  table.trace tr.hit td { color: var(--ink); font-weight: 600; }
+  table.trace tr.hit td.m { color: var(--good); }
+  table.trace tr.miss td { color: var(--quiet); }
+  table.trace tr.miss td.m { color: var(--bad); }
+  table.trace .note { display: block; font-weight: 400; font-size: 12px; color: var(--quiet); }
+
+  .dym { font-size: 13px; margin: 0 0 12px; padding: 8px 10px; background: #fdf7ec; border: 1px solid #ecdcbd; border-radius: 3px; }
+  .dym a { color: var(--steel); }
+
+  ul.results { list-style: none; margin: 0; padding: 0; }
+  ul.results li { padding: 9px 0; border-bottom: 1px solid var(--pale); }
+  ul.results li:last-child { border-bottom: 0; }
+  .t { font-weight: 600; font-size: 14px; }
+  .meta { font-size: 12px; color: var(--quiet); margin-top: 2px; }
+  .meta .sc { font-variant-numeric: tabular-nums; }
+
+  .empty { padding: 26px 0; text-align: center; color: var(--quiet); font-size: 14px; }
+  .err { color: var(--bad); font-size: 14px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Search PoC — zero-result cascade</h1>
+  <p>MySQL is the source of truth. Elasticsearch is a derived index. No product data is modified.</p>
+</header>
+
+<div class="wrap">
+
+  <form class="searchbar" id="form">
+    <input type="search" id="q" placeholder="Search the catalogue…" autocomplete="off" autofocus>
+    <button class="go" type="submit">Search</button>
+  </form>
+
+  <div class="chips" id="chips">
+    <span class="lbl">Try</span>
+  </div>
+
+  <div class="panes">
+    <section class="pane before">
+      <h2>Today &nbsp;·&nbsp; SELECT … LIKE '%q%'</h2>
+      <div class="body" id="before"><p class="empty">Type a query above.</p></div>
+    </section>
+
+    <section class="pane after">
+      <h2>With the cascade</h2>
+      <div class="body" id="after"><p class="empty">Type a query above.</p></div>
+    </section>
+  </div>
+</div>
+
+<script>
+const EXAMPLES = [
+  'home organization',
+  'how to do house organization',
+  'bookshelf',
+  'matress protecter',
+  'mixie',
+  'almyra organiser',
+  'lunch box',
+  'couch cover',
+  'xylophone'
+];
+
+const $q = document.getElementById('q');
+const $before = document.getElementById('before');
+const $after = document.getElementById('after');
+
+const chips = document.getElementById('chips');
+EXAMPLES.forEach(function (ex) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'chip';
+  b.textContent = ex;
+  b.onclick = function () { $q.value = ex; run(); };
+  chips.appendChild(b);
+});
+
+document.getElementById('form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  run();
+});
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+  });
+}
+
+function productList(rows, showScore) {
+  if (!rows.length) return '<p class="empty">No results.</p>';
+  return '<ul class="results">' + rows.map(function (r) {
+    return '<li><div class="t">' + esc(r.title) + '</div>' +
+      '<div class="meta">' + esc(r.category) + ' · ' + esc(r.brand) +
+      ' · ₹' + esc(r.price) +
+      (r.in_stock ? '' : ' · out of stock') +
+      (showScore && r.score != null ? ' · <span class="sc">score ' + r.score.toFixed(2) + '</span>' : '') +
+      '</div></li>';
+  }).join('') + '</ul>';
+}
+
+function traceTable(trace) {
+  return '<table class="trace">' + trace.map(function (t) {
+    return '<tr class="' + (t.used ? 'hit' : 'miss') + '">' +
+      '<td class="m">' + (t.used ? '✓' : '✗') + '</td>' +
+      '<td>' + esc(t.label) + '<span class="note">' + esc(t.note) + '</span></td>' +
+      '<td class="n">' + t.hits + ' hits</td>' +
+    '</tr>';
+  }).join('') + '</table>';
+}
+
+async function run() {
+  const q = $q.value.trim();
+  if (!q) return;
+  $before.innerHTML = '<p class="empty">…</p>';
+  $after.innerHTML = '<p class="empty">…</p>';
+
+  try {
+    const [legacy, cascade] = await Promise.all([
+      fetch('/api/legacy?q=' + encodeURIComponent(q)).then(function (r) { return r.json(); }),
+      fetch('/api/search?q=' + encodeURIComponent(q)).then(function (r) { return r.json(); })
+    ]);
+
+    if (legacy.error) {
+      $before.innerHTML = '<p class="err">' + esc(legacy.error) + '</p>';
+    } else {
+      $before.innerHTML =
+        '<p class="count"><b>' + legacy.results.length + '</b> results · ' + legacy.took + ' ms · full table scan</p>' +
+        productList(legacy.results, false);
+    }
+
+    if (cascade.error) {
+      $after.innerHTML = '<p class="err">' + esc(cascade.error) +
+        (cascade.hint ? '<br>' + esc(cascade.hint) : '') + '</p>';
+      return;
+    }
+
+    let html = traceTable(cascade.trace);
+    if (cascade.didYouMean) {
+      html += '<p class="dym">Did you mean <a href="#" id="dym">' + esc(cascade.didYouMean) + '</a>?</p>';
+    }
+    html += '<p class="count"><b>' + cascade.results.length + '</b> shown · ' +
+            cascade.took + ' ms · resolved at <b>' + esc(cascade.stageLabel) + '</b></p>';
+    html += productList(cascade.results, true);
+    $after.innerHTML = html;
+
+    const dym = document.getElementById('dym');
+    if (dym) dym.onclick = function (e) {
+      e.preventDefault();
+      $q.value = cascade.didYouMean;
+      run();
+    };
+  } catch (e) {
+    $after.innerHTML = '<p class="err">' + esc(e.message) + '</p>';
+  }
+}
+</script>
+
+</body>
+</html>
