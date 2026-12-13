@@ -164,15 +164,15 @@ let ES=null;const IX="products_search";
 const ESQ={
   exact:q=>({match:{"search_text.exact":{query:q,operator:"and"}}}),
   stemmed:q=>({match:{search_text:{query:q,operator:"and"}}}),
-  partial:q=>({match:{search_text:{query:q,minimum_should_match:"70%"}}}),
-  synonym:q=>({match:{"search_text.syn":{query:q,minimum_should_match:"60%"}}}),
-  fuzzy:q=>({match:{"search_text.syn":{query:q,minimum_should_match:"60%",fuzziness:"AUTO",prefix_length:1}}})};
+  partial:q=>({match:{search_text:{query:q,minimum_should_match:"2<70%"}}}),
+  synonym:q=>({match:{"search_text.syn":{query:q,minimum_should_match:"2<60%"}}}),
+  fuzzy:q=>({match:{"search_text.syn":{query:q,minimum_should_match:"2<60%",fuzziness:"AUTO",prefix_length:1}}})};
 
 /* View */
 const $=i=>document.getElementById(i);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
-["home organization","how to do house organization","bookshelf","matress protecter","mixie",
+["home organization","how to organise my house","book rack","matress protecter","mixie",
  "almyra organiser","lunch box","couch cover","xylophone"].forEach(x=>{
   const b=document.createElement("button");b.className="chip";b.textContent=x;
   b.onclick=()=>{$("q").value=x;go();};$("chips").append(b);});

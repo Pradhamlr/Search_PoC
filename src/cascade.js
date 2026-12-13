@@ -3,6 +3,11 @@ const config = require('./config');
 
 const SIZE = 12;
 
+// What a result needs to be displayed. search_text stays in the index.
+const DISPLAY_FIELDS = [
+  'product_id', 'title', 'description', 'category', 'brand', 'price', 'in_stock', 'popularity',
+];
+
 /*
  * The cascade. Each stage loosens the match a little further. A query only
  * falls to the next stage when the one above it returned fewer than
@@ -10,6 +15,11 @@ const SIZE = 12;
  *
  * Precision drops as you go down. That is deliberate: at the bottom the
  * alternative is not a better result, it is no result.
+ *
+ * minimum_should_match '2<70%' reads: with 2 words or fewer, require all of
+ * them; with more, require 70%. A plain '70%' of 2 words rounds down to 1,
+ * which turns a two-word query into "either word" — "matress protecter"
+ * then matched mixer grinders on "Overload protection".
  */
 const STAGES = [
   {
@@ -22,7 +32,7 @@ const STAGES = [
   },
   {
     name: 'analysed',
-    label: 'Stemmed + compounds split',
+    label: 'Stemmed',
     note: 'organize / organizing / organization become one word',
     query: (q) => ({
       match: { search_text: { query: q, operator: 'and' } },
@@ -31,9 +41,9 @@ const STAGES = [
   {
     name: 'partial',
     label: 'Drop low-value terms',
-    note: 'stop requiring every word; 70% is enough',
+    note: 'stop requiring every word; 70% is enough (1-2 word queries still need all)',
     query: (q) => ({
-      match: { search_text: { query: q, minimum_should_match: '70%' } },
+      match: { search_text: { query: q, minimum_should_match: '2<70%' } },
     }),
   },
   {
@@ -41,7 +51,7 @@ const STAGES = [
     label: 'Expand synonyms',
     note: 'home finds house, sofa finds couch',
     query: (q) => ({
-      match: { 'search_text.syn': { query: q, minimum_should_match: '60%' } },
+      match: { 'search_text.syn': { query: q, minimum_should_match: '2<60%' } },
     }),
   },
   {
@@ -52,7 +62,7 @@ const STAGES = [
       match: {
         'search_text.syn': {
           query: q,
-          minimum_should_match: '60%',
+          minimum_should_match: '2<60%',
           fuzziness: 'AUTO',
           prefix_length: 1,
           max_expansions: 50,
@@ -73,7 +83,7 @@ async function runStage(stage, q) {
   const res = await client.search({
     index: config.es.index,
     size: SIZE,
-    _source: ['product_id'],
+    _source: DISPLAY_FIELDS,
     query: stage.query(q),
   });
   return {
@@ -88,7 +98,7 @@ async function runFallback() {
   const res = await client.search({
     index: config.es.index,
     size: 8,
-    _source: ['product_id'],
+    _source: DISPLAY_FIELDS,
     query: { match_all: {} },
     sort: [{ popularity: 'desc' }],
   });
@@ -173,10 +183,7 @@ async function search(q) {
     stageLabel: resolved.stage.label,
     didYouMean,
     trace,
-    ids: resolved.hits.map((h) => h._source.product_id),
-    scores: Object.fromEntries(
-      resolved.hits.map((h) => [h._source.product_id, h._score])
-    ),
+    results: resolved.hits.map((h) => ({ ...h._source, score: h._score })),
   };
 }
 

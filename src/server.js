@@ -2,7 +2,7 @@ const path = require('path');
 const express = require('express');
 const config = require('./config');
 const { search } = require('./cascade');
-const { fetchByIds, legacySearch } = require('./db');
+const { legacySearch } = require('./db');
 
 const app = express();
 app.use(express.static(path.join(__dirname, '..', 'public')));
@@ -25,9 +25,8 @@ app.get('/api/search', async (req, res) => {
   if (!q) return res.json({ query: q, trace: [], results: [] });
   try {
     const started = Date.now();
+    // Served entirely from Elasticsearch. MySQL is not queried here.
     const out = await search(q);
-    // Elasticsearch picked the rows; MySQL supplies what is displayed.
-    const results = await fetchByIds(out.ids);
     res.json({
       query: q,
       stage: out.stage,
@@ -35,7 +34,7 @@ app.get('/api/search', async (req, res) => {
       didYouMean: out.didYouMean,
       trace: out.trace,
       took: Date.now() - started,
-      results: results.map((r) => ({ ...r, score: out.scores[r.id] })),
+      results: out.results,
     });
   } catch (e) {
     const hint = String(e.message).includes('ECONNREFUSED')

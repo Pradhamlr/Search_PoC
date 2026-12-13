@@ -36,8 +36,16 @@ async function main() {
     operations.push({
       product_id: p.id,
       popularity: p.popularity || 0,
-      category: p.category,
       search_text: searchText(p),
+      // Display fields. Search serves these straight from the index.
+      title: p.title,
+      description: p.description,
+      brand: p.brand,
+      category: p.category,
+      // mysql2 returns DECIMAL as a string ("199.00"). Kept as-is so the
+      // displayed price matches the legacy panel; the float mapping coerces it.
+      price: p.price,
+      in_stock: Boolean(p.in_stock),
     });
   }
 

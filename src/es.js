@@ -71,15 +71,20 @@ const settings = {
 };
 
 /*
- * Only what is needed to MATCH lives here. Titles, prices and images are
- * fetched from MySQL afterwards, so there is exactly one source of truth
- * for what gets displayed.
+ * Matching happens on search_text alone. The display fields ride along in
+ * _source so a search is answered by Elasticsearch without a MySQL round
+ * trip. They are not indexed: they exist to be shown, not searched.
  */
 const mappings = {
   properties: {
     product_id: { type: 'integer' },
     popularity: { type: 'integer' },
     category: { type: 'keyword' },
+    title: { type: 'text', index: false },
+    description: { type: 'text', index: false },
+    brand: { type: 'keyword', index: false },
+    price: { type: 'scaled_float', scaling_factor: 100 },
+    in_stock: { type: 'boolean' },
     search_text: {
       type: 'text',
       analyzer: 'idx_an',
